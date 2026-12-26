@@ -7,7 +7,7 @@ A lightweight macOS launcher for apps, folders, documents, photos, music, and vi
 Press **⌘ Space**, type part of a name, and press **Return**. Halo opens the highlighted result and clears the search bar.
 
 <p align="center">
-  <img src="docs/screenshots/search.png" width="560" alt="Halo showing Notes as the first result, followed by a folder, a PDF, an audio recording, and a text file.">
+  <img src="https://cdn.jsdelivr.net/gh/sztephen/Halo@8cfbfd54d1754f96ca23fde8caf39639dd85136b/docs/screenshots/search.png" width="560" alt="Halo showing Notes as the first result, followed by a folder, a PDF, an audio recording, and a text file.">
 </p>
 
 The path under each name shows where Halo found it. In this example, **Return** opens the Notes app. Press **↓** once to select the Notes folder in Documents instead.
@@ -30,7 +30,7 @@ You can move **Halo.app** to Applications. Click the tilted ring in the menu bar
 ## Search from the keyboard
 
 <p align="center">
-  <img src="docs/screenshots/bar.png" width="560" alt="Halo's empty search bar with a magnifying glass and no extra buttons.">
+  <img src="https://cdn.jsdelivr.net/gh/sztephen/Halo@8cfbfd54d1754f96ca23fde8caf39639dd85136b/docs/screenshots/bar.png" width="560" alt="Halo's empty search bar with a magnifying glass and no extra buttons.">
 </p>
 
 | Shortcut | What it does |
@@ -48,7 +48,7 @@ Halo uses Spotlight's usual **⌘ Space** shortcut while running. Quitting Halo 
 Drag the magnifying glass or a blank part of the bar. Halo snaps to the center, edges, and corners, and remembers the position on each display.
 
 <p align="center">
-  <img src="docs/screenshots/side.png" width="382" alt="Compact side view with Trip map.png selected and matching items from Pictures, Downloads, Documents, Music, and Movies.">
+  <img src="https://cdn.jsdelivr.net/gh/sztephen/Halo@8cfbfd54d1754f96ca23fde8caf39639dd85136b/docs/screenshots/side.png" width="382" alt="Compact side view with Trip map.png selected and matching items from Pictures, Downloads, Documents, Music, and Movies.">
 </p>
 
 - **Drag to either side** for a narrower list with up to ten visible results. Drag away to return to full width.
