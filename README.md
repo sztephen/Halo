@@ -12,6 +12,8 @@ Press **⌘ Space**, type part of a name, and press **Return**. Halo opens the h
 
 The path under each name shows where Halo found it. In this example, **Return** opens the Notes app. Press **↓** once to select the Notes folder in Documents instead.
 
+You can also open Finder destinations directly. Type **AirDrop** or **air drop** and press **Return** to open AirDrop in Finder. Try **Recents**, **iCloud Drive**, **Computer**, or **Network** too.
+
 ## Get started
 
 You'll need macOS 13 or later and Apple's Command Line Tools. If you don't have the tools, run `xcode-select --install` first.

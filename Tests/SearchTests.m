@@ -22,6 +22,23 @@ int main(int argc, char **argv) {
         check(Rank(fixture, @"no such name").count == 0);
         NSArray *apps = InstalledApps();
         check([Rank(apps, @"calc").firstObject.name isEqual:@"Calculator"]);
+        NSString *actions = @"/System/Library/CoreServices/Finder.app/Contents/Applications";
+        NSString *airDrop = [actions stringByAppendingPathComponent:@"AirDrop.app"];
+        NSArray *withNamesake = [apps arrayByAddingObject:[Match at:@"/tmp/AirDrop" kind:Folders]];
+        check([[Rank(apps, @"air") valueForKey:@"path"] containsObject:airDrop]);
+        for (NSString *q in @[ @"airdr", @"AiRdRoP", @"air drop", @"air-drop" ]) {
+            Match *top = Rank(withNamesake, q).firstObject;
+            check([top.path isEqual:airDrop]);
+            check([top.parent isEqual:@"Finder"]);
+            check(top.kind == Apps);
+        }
+        for (NSString *name in @[ @"Recents", @"iCloud Drive", @"Network", @"Computer" ]) {
+            NSString *path =
+                [actions stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"app"]];
+            if ([NSFileManager.defaultManager fileExistsAtPath:path])
+                check([Rank(apps, name).firstObject.path isEqual:path]);
+        }
+        check([Rank(apps, @"iclouddrive").firstObject.path.lastPathComponent isEqual:@"iCloud Drive.app"]);
         CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
         for (int i = 0; i < 500; i++)
             @autoreleasepool {

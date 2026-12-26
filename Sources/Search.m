@@ -1,14 +1,23 @@
 #import "Search.h"
 #import <CoreServices/CoreServices.h>
 
+static NSString *const FinderActions = @"/System/Library/CoreServices/Finder.app/Contents/Applications";
+
 static NSString *Fold(NSString *s) {
     return [s stringByFoldingWithOptions:NSDiacriticInsensitiveSearch | NSCaseInsensitiveSearch |
                                          NSWidthInsensitiveSearch
                                   locale:nil];
 }
 
+// Accept both "AirDrop" and "air drop", even when Finder uses a localized display name.
+static NSString *ActionKey(NSString *folded) {
+    return [[folded stringByReplacingOccurrencesOfString:@" "
+                                              withString:@""] stringByReplacingOccurrencesOfString:@"-"
+                                                                                        withString:@""];
+}
+
 @interface Match ()
-@property(nonatomic, copy) NSString *key, *initials;
+@property(nonatomic, copy) NSString *key, *initials, *actionKey;
 @end
 
 @implementation Match
@@ -38,7 +47,12 @@ static NSString *Fold(NSString *s) {
         m->_initials = Fold(initials);
     }
     NSString *folder = path.stringByDeletingLastPathComponent;
-    m->_parent = [folder isEqual:NSHomeDirectory()] ? folder : folder.stringByAbbreviatingWithTildeInPath;
+    if (kind == Apps && [folder isEqual:FinderActions]) {
+        m->_parent = @"Finder";
+        m->_actionKey = ActionKey(Fold(path.lastPathComponent.stringByDeletingPathExtension));
+    } else {
+        m->_parent = [folder isEqual:NSHomeDirectory()] ? folder : folder.stringByAbbreviatingWithTildeInPath;
+    }
     return m;
 }
 @end
@@ -46,10 +60,14 @@ static NSString *Fold(NSString *s) {
 NSArray<Match *> *InstalledApps(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableArray *out = [NSMutableArray array];
-    NSMutableArray *dirs = [@[
+    NSArray *roots = @[
         @"/Applications", @"/System/Applications", @"/System/Library/CoreServices/Applications",
         [@"~/Applications" stringByExpandingTildeInPath]
-    ] mutableCopy];
+    ];
+    NSMutableArray *dirs = [roots mutableCopy];
+    // Finder ships standalone launchers for its destinations. Only scan this one
+    // bundle directory, so other apps' private helpers stay out of search.
+    [dirs addObject:FinderActions];
     for (NSUInteger i = 0; i < dirs.count; i++) {
         NSString *dir = dirs[i];
         for (NSString *file in [fm contentsOfDirectoryAtPath:dir error:nil]) {
@@ -59,7 +77,7 @@ NSArray<Match *> *InstalledApps(void) {
             if ([file.pathExtension.lowercaseString isEqual:@"app"]) {
                 if (![path isEqual:NSBundle.mainBundle.bundlePath])
                     [out addObject:[Match at:path kind:Apps]];
-            } else if (i < 4 && !file.pathExtension.length) {
+            } else if (i < roots.count && !file.pathExtension.length) {
                 BOOL folder = NO;
                 if ([fm fileExistsAtPath:path isDirectory:&folder] && folder)
                     [dirs addObject:path];
@@ -70,10 +88,16 @@ NSArray<Match *> *InstalledApps(void) {
     return out;
 }
 
-static NSInteger Score(Match *m, NSString *q) {
+static NSInteger Score(Match *m, NSString *q, NSString *actionQuery) {
     NSString *key = m.key;
     if (!q.length)
         return 0;
+    if (m.actionKey && actionQuery.length) {
+        if ([m.actionKey isEqual:actionQuery])
+            return 240;
+        if ([m.actionKey hasPrefix:actionQuery])
+            return 175;
+    }
     NSInteger bonus = m.kind == Apps ? 35 : 0;
     if ([key isEqual:q])
         return 200 + bonus;
@@ -96,12 +120,13 @@ static NSInteger Score(Match *m, NSString *q) {
 
 NSArray<Match *> *Rank(NSArray<Match *> *items, NSString *text) {
     NSString *query = Fold(text);
+    NSString *actionQuery = ActionKey(query);
     NSMutableArray<Match *> *found = [NSMutableArray array];
     NSMutableDictionary *scores = [NSMutableDictionary dictionary];
     for (Match *m in items) {
         if (scores[m.path])
             continue;
-        NSInteger score = Score(m, query);
+        NSInteger score = Score(m, query, actionQuery);
         if (!score && query.length)
             continue;
         scores[m.path] = @(score);
