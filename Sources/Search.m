@@ -1,0 +1,177 @@
+#import "Search.h"
+#import <CoreServices/CoreServices.h>
+
+static NSString *Fold(NSString *s) {
+    return [s stringByFoldingWithOptions:NSDiacriticInsensitiveSearch | NSCaseInsensitiveSearch |
+                                         NSWidthInsensitiveSearch
+                                  locale:nil];
+}
+
+@interface Match ()
+@property(nonatomic, copy) NSString *key, *initials;
+@end
+
+@implementation Match
++ (instancetype)at:(NSString *)path kind:(ItemKind)kind {
+    Match *m = [Match new];
+    m->_path = [path copy];
+    m->_kind = kind;
+    NSString *name = path.lastPathComponent;
+    if (kind == Apps) {
+        name = [NSFileManager.defaultManager displayNameAtPath:path];
+        if ([name.pathExtension.lowercaseString isEqual:@"app"])
+            name = name.stringByDeletingPathExtension;
+    }
+    m->_name = name;
+    m->_key = Fold(name);
+    if (kind == Apps) {
+        // Cache initials once per application, e.g. VSC for Visual Studio Code.
+        NSMutableString *initials = [NSMutableString string];
+        BOOL start = YES;
+        for (NSUInteger i = 0; i < name.length; i++) {
+            unichar ch = [name characterAtIndex:i];
+            BOOL letter = [NSCharacterSet.alphanumericCharacterSet characterIsMember:ch];
+            if (letter && (start || [NSCharacterSet.uppercaseLetterCharacterSet characterIsMember:ch]))
+                [initials appendFormat:@"%C", ch];
+            start = !letter;
+        }
+        m->_initials = Fold(initials);
+    }
+    NSString *folder = path.stringByDeletingLastPathComponent;
+    m->_parent = [folder isEqual:NSHomeDirectory()] ? folder : folder.stringByAbbreviatingWithTildeInPath;
+    return m;
+}
+@end
+
+NSArray<Match *> *InstalledApps(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray *out = [NSMutableArray array];
+    NSMutableArray *dirs = [@[
+        @"/Applications", @"/System/Applications", @"/System/Library/CoreServices/Applications",
+        [@"~/Applications" stringByExpandingTildeInPath]
+    ] mutableCopy];
+    for (NSUInteger i = 0; i < dirs.count; i++) {
+        NSString *dir = dirs[i];
+        for (NSString *file in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+            if ([file hasPrefix:@"."])
+                continue;
+            NSString *path = [dir stringByAppendingPathComponent:file];
+            if ([file.pathExtension.lowercaseString isEqual:@"app"]) {
+                if (![path isEqual:NSBundle.mainBundle.bundlePath])
+                    [out addObject:[Match at:path kind:Apps]];
+            } else if (i < 4 && !file.pathExtension.length) {
+                BOOL folder = NO;
+                if ([fm fileExistsAtPath:path isDirectory:&folder] && folder)
+                    [dirs addObject:path];
+            }
+        }
+    }
+    [out addObject:[Match at:@"/System/Library/CoreServices/Finder.app" kind:Apps]];
+    return out;
+}
+
+static NSInteger Score(Match *m, NSString *q) {
+    NSString *key = m.key;
+    if (!q.length)
+        return 0;
+    NSInteger bonus = m.kind == Apps ? 35 : 0;
+    if ([key isEqual:q])
+        return 200 + bonus;
+    if (m.kind == Apps && [q hasSuffix:@".app"] && [[key stringByAppendingString:@".app"] isEqual:q])
+        return 230;
+    if ([key.stringByDeletingPathExtension isEqual:q])
+        return 170 + bonus;
+    NSRange range = [key rangeOfString:q];
+    if (range.location == 0)
+        return 140 + bonus;
+    if (range.location != NSNotFound) {
+        return (![NSCharacterSet.alphanumericCharacterSet
+                    characterIsMember:[key characterAtIndex:range.location - 1]]
+                    ? 110
+                    : 80) +
+               bonus;
+    }
+    return [m.initials hasPrefix:q] ? 95 : 0;
+}
+
+NSArray<Match *> *Rank(NSArray<Match *> *items, NSString *text) {
+    NSString *query = Fold(text);
+    NSMutableArray<Match *> *found = [NSMutableArray array];
+    NSMutableDictionary *scores = [NSMutableDictionary dictionary];
+    for (Match *m in items) {
+        if (scores[m.path])
+            continue;
+        NSInteger score = Score(m, query);
+        if (!score && query.length)
+            continue;
+        scores[m.path] = @(score);
+        [found addObject:m];
+    }
+    if (query.length) {
+        [found sortUsingComparator:^NSComparisonResult(Match *a, Match *b) {
+            NSComparisonResult cmp = [scores[b.path] compare:scores[a.path]];
+            if (cmp)
+                return cmp;
+            if (query.length && a.name.length != b.name.length)
+                return a.name.length < b.name.length ? NSOrderedAscending : NSOrderedDescending;
+            cmp = [a.name localizedStandardCompare:b.name];
+            return cmp ?: [a.path compare:b.path];
+        }];
+    }
+    if (found.count > 60)
+        [found removeObjectsInRange:NSMakeRange(60, found.count - 60)];
+    return found;
+}
+
+// Use the system metadata store once per settled query, with no live updates.
+NSArray<Match *> *FindFiles(NSString *text) {
+    if (!text.length || text.length > 255)
+        return @[];
+    NSMutableArray *matches = [NSMutableArray array];
+    NSString *home = NSHomeDirectory();
+    NSMutableString *name = [text mutableCopy];
+    for (NSString *c in @[ @"\\", @"\"", @"*", @"?" ]) {
+        [name replaceOccurrencesOfString:c
+                              withString:[@"\\" stringByAppendingString:c]
+                                 options:0
+                                   range:NSMakeRange(0, name.length)];
+    }
+    NSString *predicate = [NSString stringWithFormat:@"kMDItemFSName == \"*%@*\"cd", name];
+    MDQueryRef query = MDQueryCreate(NULL, (__bridge CFStringRef)predicate, NULL,
+                                     (__bridge CFArrayRef) @[ @"kMDItemFSContentChangeDate" ]);
+    if (!query)
+        return @[];
+    MDQuerySetSortOptionFlagsForAttribute(query, kMDItemFSContentChangeDate, kMDQueryReverseSortOrderFlag);
+    MDQuerySetMaxCount(query, 500);
+    NSArray *roots = @[ home, @"/Users/Shared", @"/Applications", @"/Volumes" ];
+    MDQuerySetSearchScope(query, (__bridge CFArrayRef)roots, 0);
+    NSString *library = [home stringByAppendingString:@"/Library/"];
+    if (MDQueryExecute(query, kMDQuerySynchronous)) {
+        CFIndex n = MIN(500, MDQueryGetResultCount(query));
+        for (CFIndex i = 0; i < n; i++)
+            @autoreleasepool {
+                MDItemRef item = (MDItemRef)MDQueryGetResultAtIndex(query, i);
+                NSString *path = CFBridgingRelease(MDItemCopyAttribute(item, kMDItemPath));
+                if (!path || [path containsString:@"/."] || [path containsString:@".app/"] ||
+                    [path isEqual:NSBundle.mainBundle.bundlePath])
+                    continue;
+                if ([path hasPrefix:library] &&
+                    ![path hasPrefix:[library stringByAppendingString:@"Mobile Documents/"]] &&
+                    ![path hasPrefix:[library stringByAppendingString:@"CloudStorage/"]])
+                    continue;
+                NSArray *types = CFBridgingRelease(MDItemCopyAttribute(item, kMDItemContentTypeTree));
+                ItemKind kind = Files;
+                if ([path.pathExtension.lowercaseString isEqual:@"app"])
+                    kind = Apps;
+                else if ([types containsObject:@"public.folder"] &&
+                         ![types containsObject:@"com.apple.package"])
+                    kind = Folders;
+                else if ([types containsObject:@"public.audiovisual-content"] ||
+                         [types containsObject:@"public.image"] || [types containsObject:@"public.audio"])
+                    kind = Media;
+                [matches addObject:[Match at:path kind:kind]];
+            }
+    }
+    CFRelease(query);
+    return matches;
+}
