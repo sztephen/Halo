@@ -21,6 +21,7 @@ bundle=Halo.app/Contents
 mkdir -p "$bundle"/{MacOS,Resources}
 cp Resources/Info.plist "$bundle/"
 cp Resources/Halo.icns "$bundle/Resources/"
+cp LICENSE "$bundle/Resources/LICENSE"
 "${cc[@]}" Sources/*.m -o .build/Halo
 mv .build/Halo "$bundle/MacOS/Halo"
 codesign --force --sign - --identifier local.halo.launcher Halo.app

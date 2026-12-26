@@ -2,6 +2,8 @@
 
 A lightweight macOS launcher for apps, folders, documents, photos, music, and videos.
 
+[Download the source ZIP](https://github.com/sztephen/Halo/archive/refs/heads/main.zip) · [Build instructions](#get-started) · [Free for noncommercial use](#license)
+
 Press **⌘ Space**, type part of a name, and press **Return**. Halo opens the highlighted result and clears the search bar.
 
 <p align="center">
@@ -70,3 +72,9 @@ Run `./build.sh test` for search and window placement tests. Run `./build.sh ico
 </details>
 
 *Screenshots show Halo with sample filenames.*
+
+## License
+
+You can download, use, modify, and share Halo for free for noncommercial purposes. Keep the [license](LICENSE) and copyright notice with any copies you share, and mark modified versions.
+
+Selling Halo, bundling it with a paid product, or monetizing a modified version requires separate written permission from the copyright holder. See the [Halo Noncommercial License 1.0](LICENSE) for the full terms.
