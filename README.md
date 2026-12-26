@@ -14,6 +14,8 @@ The path under each name shows where Halo found it. In this example, **Return** 
 
 You can also open Finder destinations directly. Type **AirDrop** or **air drop** and press **Return** to open AirDrop in Finder. Try **Recents**, **iCloud Drive**, **Computer**, or **Network** too.
 
+To jump to a **System Settings** page, type **wifi**, **bluetooth**, or **bt** and press **Return**. Try **brightness** for Displays, **volume** for Sound, or **dark mode** for Appearance. Halo only opens the page. You decide what to change. For Network, type **network settings** to distinguish it from Finder’s Network view.
+
 ## Get started
 
 You'll need macOS 13 or later and Apple's Command Line Tools. If you don't have the tools, run `xcode-select --install` first.

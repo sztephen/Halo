@@ -39,6 +39,30 @@ int main(int argc, char **argv) {
                 check([Rank(apps, name).firstObject.path isEqual:path]);
         }
         check([Rank(apps, @"iclouddrive").firstObject.path.lastPathComponent isEqual:@"iCloud Drive.app"]);
+        NSDictionary *settings = @{
+            @"Wi-Fi" : @[ @"wifi", @"WI-FI", @"Wi‑Fi", @"wi fi", @"wifi settings", @"wireless" ],
+            @"Bluetooth" : @[ @"blu", @"Bluetooth", @"bt", @"blue tooth", @"settings bluetooth" ],
+            @"Displays" : @[ @"brightness", @"display" ],
+            @"Sound" : @[ @"volume", @"sound" ],
+            @"Network" : @[ @"network settings" ],
+            @"Appearance" : @[ @"dark mode" ]
+        };
+        for (NSString *name in settings) {
+            for (NSString *query in settings[name]) {
+                Match *pane = Rank(apps, query).firstObject;
+                check(pane.kind == SettingsPane && [pane.name isEqual:name]);
+                check([pane.parent isEqual:@"System Settings"]);
+                check([pane.openURL.scheme isEqual:@"x-apple.systempreferences"]);
+                check([NSFileManager.defaultManager fileExistsAtPath:pane.path]);
+            }
+        }
+        check([Rank(apps, @"wifi").firstObject.openURL.absoluteString
+            isEqual:@"x-apple.systempreferences:com.apple.wifi-settings-extension"]);
+        check([Rank(apps, @"bluetooth").firstObject.openURL.absoluteString
+            isEqual:@"x-apple.systempreferences:com.apple.BluetoothSettings"]);
+        check(Rank(apps, @"airdrop").firstObject.openURL.isFileURL);
+        check(Rank(apps, @"settings").firstObject.kind == Apps);
+        check(!Rank(apps, @"wifi?toggle").count);
         CFAbsoluteTime start = CFAbsoluteTimeGetCurrent();
         for (int i = 0; i < 500; i++)
             @autoreleasepool {

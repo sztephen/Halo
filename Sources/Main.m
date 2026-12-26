@@ -464,14 +464,15 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
             NSBeep();
         return;
     }
-    NSURL *url = [NSURL fileURLWithPath:_results[_selected].path];
+    Match *selected = _results[_selected];
+    NSURL *url = selected.openURL;
     [self dismiss];
-    if (reveal)
+    if (reveal && selected.kind != SettingsPane)
         [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ url ]];
     else if (![NSWorkspace.sharedWorkspace openURL:url]) {
         NSAlert *alert = [NSAlert new];
         alert.messageText = @"Halo couldn’t open this item";
-        alert.informativeText = url.path;
+        alert.informativeText = selected.kind == SettingsPane ? selected.name : selected.path;
         [alert runModal];
     }
 }

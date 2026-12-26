@@ -121,7 +121,8 @@ static void DrawSymbol(NSString *name, NSRect frame, CGFloat size, CGFloat opaci
 }
 - (void)setMatch:(Match *)match {
     _match = match;
-    self.toolTip = match.path;
+    self.toolTip =
+        match.kind == SettingsPane ? [@"System Settings → " stringByAppendingString:match.name] : match.path;
     if (!match) {
         [self setAccessibilityLabel:nil];
         return;
@@ -147,7 +148,8 @@ static void DrawSymbol(NSString *name, NSRect frame, CGFloat size, CGFloat opaci
     CGFloat line = _compact ? 27 : 30;
     DrawText(_match.name, NSMakeRect(start, _compact ? 5 : 8, textWidth, 22), _compact ? 15.5 : 16.5,
              _chosen ? NSFontWeightSemibold : NSFontWeightMedium, .99, NO, YES);
-    DrawSymbol(@"folder", NSMakeRect(start, line + 1, 14, 18), 11, _chosen ? .78 : .56);
+    DrawSymbol(_match.kind == SettingsPane ? @"gearshape" : @"folder", NSMakeRect(start, line + 1, 14, 18), 11,
+               _chosen ? .78 : .56);
     DrawText(_match.parent, NSMakeRect(start + 19, line, textWidth - 19, 19), _compact ? 12.5 : 13,
              NSFontWeightRegular, _chosen ? .78 : .59, NO, YES);
     if (_chosen) {

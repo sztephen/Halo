@@ -11,16 +11,84 @@ static NSString *Fold(NSString *s) {
 
 // Accept both "AirDrop" and "air drop", even when Finder uses a localized display name.
 static NSString *ActionKey(NSString *folded) {
-    return [[folded stringByReplacingOccurrencesOfString:@" "
-                                              withString:@""] stringByReplacingOccurrencesOfString:@"-"
-                                                                                        withString:@""];
+    static NSCharacterSet *separators;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        separators = [NSCharacterSet characterSetWithCharactersInString:@" -‐‑–&"];
+    });
+    return [[folded componentsSeparatedByCharactersInSet:separators] componentsJoinedByString:@""];
 }
 
 @interface Match ()
 @property(nonatomic, copy) NSString *key, *initials, *actionKey;
+@property(nonatomic, copy) NSArray<NSString *> *aliases;
+@property(nonatomic, copy) NSURL *settingsURL;
 @end
 
 @implementation Match
+- (NSURL *)openURL {
+    return self.settingsURL ?: [NSURL fileURLWithPath:self.path];
+}
+
++ (NSArray<Match *> *)settingsPanes {
+    // Only use built-in destinations. Search text never becomes part of a URL.
+    static NSArray<Match *> *panes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Extension filename, user-facing name, then optional search aliases.
+        NSArray *catalog = @[
+            @[ @"Wi-Fi", @"Wi-Fi", @"wireless", @"internet" ],
+            @[ @"Bluetooth", @"Bluetooth", @"bt", @"airpods", @"pair device" ],
+            @[ @"Network", @"Network", @"ethernet" ],
+            @[ @"Sound", @"Sound", @"volume", @"audio", @"speakers", @"microphone" ],
+            @[ @"DisplaysExt", @"Displays", @"brightness", @"monitors", @"resolution", @"night shift" ],
+            @[ @"PowerPreferences", @"Battery", @"power", @"low power mode" ],
+            @[ @"Appearance", @"Appearance", @"dark mode", @"light mode" ],
+            @[ @"Wallpaper", @"Wallpaper", @"background" ],
+            @[ @"KeyboardSettings", @"Keyboard" ],
+            @[ @"MouseExtension", @"Mouse" ],
+            @[ @"TrackpadExtension", @"Trackpad", @"gestures" ],
+            @[ @"DesktopSettings", @"Desktop & Dock", @"dock", @"mission control" ],
+            @[ @"NotificationsSettings", @"Notifications", @"alerts" ],
+            @[ @"FocusSettingsExtension", @"Focus", @"do not disturb", @"dnd" ],
+            @[ @"LockScreen", @"Lock Screen" ],
+            @[ @"PrinterScannerSettings", @"Printers & Scanners", @"scanners" ],
+            @[ @"AccessibilitySettingsExtension", @"Accessibility" ],
+            @[ @"Storage", @"Storage", @"disk space" ],
+            @[ @"SoftwareUpdateSettingsExtension", @"Software Update", @"updates", @"macos update" ],
+            @[ @"DateAndTime Extension", @"Date & Time", @"time zone" ],
+            @[ @"LoginItems", @"Login Items", @"startup apps" ],
+            @[ @"TimeMachineSettings", @"Time Machine", @"backup" ],
+            @[ @"SpotlightPreferenceExtension", @"Spotlight" ],
+            @[ @"AirDropHandoffExtension", @"AirDrop & Handoff", @"handoff" ],
+        ];
+        NSMutableArray *available = [NSMutableArray array];
+        for (NSArray<NSString *> *entry in catalog) {
+            NSString *path =
+                [NSString stringWithFormat:@"/System/Library/ExtensionKit/Extensions/%@.appex", entry[0]];
+            NSDictionary *info = [NSDictionary
+                dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Contents/Info.plist"]];
+            NSString *identifier = info[@"CFBundleIdentifier"];
+            if (![identifier hasPrefix:@"com.apple."])
+                continue;
+            Match *m = [Match at:path kind:SettingsPane];
+            m->_name = entry[1];
+            m->_parent = @"System Settings";
+            m.key = Fold(m.name);
+            m.actionKey = ActionKey(m.key);
+            m.settingsURL =
+                [NSURL URLWithString:[@"x-apple.systempreferences:" stringByAppendingString:identifier]];
+            NSMutableArray *keywords = [NSMutableArray array];
+            for (NSUInteger i = 2; i < entry.count; i++)
+                [keywords addObject:ActionKey(Fold(entry[i]))];
+            m.aliases = keywords;
+            [available addObject:m];
+        }
+        panes = [available copy];
+    });
+    return panes;
+}
+
 + (instancetype)at:(NSString *)path kind:(ItemKind)kind {
     Match *m = [Match new];
     m->_path = [path copy];
@@ -85,18 +153,36 @@ NSArray<Match *> *InstalledApps(void) {
         }
     }
     [out addObject:[Match at:@"/System/Library/CoreServices/Finder.app" kind:Apps]];
+    [out addObjectsFromArray:[Match settingsPanes]];
     return out;
 }
 
-static NSInteger Score(Match *m, NSString *q, NSString *actionQuery) {
+static NSInteger Score(Match *m, NSString *q, NSString *actionQuery, NSString *paneQuery) {
     NSString *key = m.key;
     if (!q.length)
         return 0;
+    if (m.kind == SettingsPane) {
+        if (!paneQuery.length)
+            return [actionQuery isEqual:@"settings"] ? 50 : 0;
+        // An explicit Finder action (e.g. Network) still wins for the bare name.
+        if ([m.actionKey isEqual:paneQuery])
+            return 239;
+        if ([m.actionKey hasPrefix:paneQuery])
+            return paneQuery.length >= 3 ? 182 : 155;
+        NSInteger score = [m.actionKey containsString:paneQuery] ? 85 : 0;
+        for (NSString *alias in m.aliases) {
+            if ([alias isEqual:paneQuery])
+                return 210;
+            if (paneQuery.length >= 3 && [alias hasPrefix:paneQuery])
+                score = 130;
+        }
+        return score;
+    }
     if (m.actionKey && actionQuery.length) {
         if ([m.actionKey isEqual:actionQuery])
             return 240;
         if ([m.actionKey hasPrefix:actionQuery])
-            return 175;
+            return actionQuery.length >= 3 ? 182 : 175;
     }
     NSInteger bonus = m.kind == Apps ? 35 : 0;
     if ([key isEqual:q])
@@ -121,12 +207,17 @@ static NSInteger Score(Match *m, NSString *q, NSString *actionQuery) {
 NSArray<Match *> *Rank(NSArray<Match *> *items, NSString *text) {
     NSString *query = Fold(text);
     NSString *actionQuery = ActionKey(query);
+    NSString *paneQuery = actionQuery;
+    if ([actionQuery hasSuffix:@"settings"])
+        paneQuery = [actionQuery substringToIndex:actionQuery.length - @"settings".length];
+    else if ([actionQuery hasPrefix:@"settings"])
+        paneQuery = [actionQuery substringFromIndex:@"settings".length];
     NSMutableArray<Match *> *found = [NSMutableArray array];
     NSMutableDictionary *scores = [NSMutableDictionary dictionary];
     for (Match *m in items) {
         if (scores[m.path])
             continue;
-        NSInteger score = Score(m, query, actionQuery);
+        NSInteger score = Score(m, query, actionQuery, paneQuery);
         if (!score && query.length)
             continue;
         scores[m.path] = @(score);
