@@ -4,6 +4,11 @@ NSColor *Ink(CGFloat alpha);
 NSImage *Symbol(NSString *name, CGFloat size);
 NSImage *IconFor(Match *match);
 @interface HaloPanel : NSPanel
+@property(nonatomic, copy) NSString *answer;
+- (void)copyAnswer;
+@end
+@interface AnswerRow : NSButton
+@property(nonatomic, copy) NSString *answer;
 @end
 @interface Canvas : NSView
 @end

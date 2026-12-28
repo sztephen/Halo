@@ -63,6 +63,13 @@ static void DrawSymbol(NSString *name, NSRect frame, CGFloat size, CGFloat opaci
 }
 
 @implementation HaloPanel
+- (void)copyAnswer {
+    if (!self.answer.length)
+        return;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    [board clearContents];
+    [board setString:self.answer forType:NSPasteboardTypeString];
+}
 - (BOOL)canBecomeKeyWindow {
     return YES;
 }
@@ -71,6 +78,12 @@ static void DrawSymbol(NSString *name, NSRect frame, CGFloat size, CGFloat opaci
 }
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
     if ((event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) == NSEventModifierFlagCommand) {
+        if (self.answer && [event.charactersIgnoringModifiers.lowercaseString isEqual:@"c"] &&
+            [self.firstResponder isKindOfClass:NSTextView.class] &&
+            ![(NSTextView *)self.firstResponder selectedRange].length) {
+            [self copyAnswer];
+            return YES;
+        }
         NSDictionary *actions =
             @{@"a" : @"selectAll:", @"v" : @"paste:", @"x" : @"cut:", @"c" : @"copy:", @"z" : @"undo:"};
         NSString *action = actions[event.charactersIgnoringModifiers.lowercaseString];
@@ -78,6 +91,35 @@ static void DrawSymbol(NSString *name, NSRect frame, CGFloat size, CGFloat opaci
             return [NSApp sendAction:NSSelectorFromString(action) to:nil from:self];
     }
     return [super performKeyEquivalent:event];
+}
+@end
+@implementation AnswerRow
+- (BOOL)isFlipped {
+    return YES;
+}
+- (void)setAnswer:(NSString *)answer {
+    _answer = [answer copy];
+    [self setAccessibilityLabel:answer ? [@"Copy result, " stringByAppendingString:answer] : nil];
+    self.toolTip = answer;
+    self.needsDisplay = YES;
+}
+- (void)drawRect:(NSRect)rect {
+    if (!_answer)
+        return;
+    CGFloat w = NSWidth(self.bounds), h = NSHeight(self.bounds);
+    Fill(NSInsetRect(self.bounds, 0, 1), 17, self.highlighted ? .26 : .17);
+    DrawSymbol(@"equal", NSMakeRect(12, 0, 32, h), 18, .72);
+    CGFloat fontSize = w < 400 ? 22 : 25;
+    while (fontSize > 15 && [_answer sizeWithAttributes:@{
+                                NSFontAttributeName : [NSFont systemFontOfSize:fontSize
+                                                                        weight:NSFontWeightMedium]
+                            }]
+                                    .width > w - 150)
+        fontSize--;
+    DrawText(_answer, NSMakeRect(53, 0, w - 150, h), fontSize, NSFontWeightMedium, 1, NO, NO);
+    DrawText(@"Copy", NSMakeRect(w - 87, 0, 47, h), 13, NSFontWeightMedium, .82, YES, NO);
+    Fill(NSMakeRect(w - 38, (h - 22) / 2, 26, 22), 6, .14);
+    DrawSymbol(@"return", NSMakeRect(w - 38, (h - 22) / 2, 26, 22), 12, .94);
 }
 @end
 @implementation Canvas

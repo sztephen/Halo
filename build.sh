@@ -11,11 +11,16 @@ if [[ "${1:-}" == icon ]]; then
   exec iconutil -c icns .build/Halo.iconset -o Resources/Halo.icns
 fi
 if [[ "${1:-}" == test ]]; then
+  "${cc[@]}" Sources/Calculator.m Tests/CalculatorTests.m -o .build/calculator-tests
+  .build/calculator-tests
   "${cc[@]}" Sources/Placement.m Tests/PlacementTests.m -o .build/placement-tests
   .build/placement-tests
   "${cc[@]}" Sources/Search.m Tests/SearchTests.m -o .build/tests
   shift
   exec .build/tests "$@"
+fi
+if [[ "${1:-}" == universal ]]; then
+  cc+=(-arch arm64 -arch x86_64)
 fi
 bundle=Halo.app/Contents
 mkdir -p "$bundle"/{MacOS,Resources}

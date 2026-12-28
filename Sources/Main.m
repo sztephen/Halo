@@ -1,3 +1,4 @@
+#import "Calculator.h"
 #import "Placement.h"
 #import "Shortcut.h"
 #import "Views.h"
@@ -40,6 +41,8 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
     NSImageView *_preview;
     NSView *_divider;
     NSScrollView *_scroll;
+    AnswerRow *_answerRow;
+    NSString *_mathMessage;
     NSMutableArray<Row *> *_rows;
     NSStatusItem *_status;
     NSMenuItem *_login;
@@ -226,6 +229,13 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
     _list = [Canvas new];
     _scroll.documentView = _list;
     [_canvas addSubview:_scroll];
+    _answerRow = [[AnswerRow alloc] initWithFrame:NSZeroRect];
+    _answerRow.wantsLayer = YES;
+    _answerRow.bordered = NO;
+    _answerRow.refusesFirstResponder = YES;
+    _answerRow.target = self;
+    _answerRow.action = @selector(copyResult:);
+    [_canvas addSubview:_answerRow];
 }
 - (void)toggle {
     if (_panel.visible && !_closing)
@@ -304,6 +314,9 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
             row.match = nil;
         }
         self->_preview.image = nil;
+        self->_answerRow.answer = nil;
+        self->_panel.answer = nil;
+        self->_mathMessage = nil;
         self->_message.stringValue = @"";
         self->_closing = NO;
     };
@@ -333,6 +346,18 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
     _selected = 0;
     NSString *q =
         [_field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSString *message = nil;
+    _panel.answer = HaloCalculate(q, &message);
+    _mathMessage = message;
+    _answerRow.answer = _panel.answer;
+    if (_panel.answer || _mathMessage) {
+        _waiting = NO;
+        _recentFiles = nil;
+        _recentQuery = nil;
+        _results = @[];
+        [self layoutResults];
+        return;
+    }
     _waiting = q.length > 0;
     // Reuse file hits while narrowing a query instead of flashing an empty list.
     if (!_recentQuery || ![q hasPrefix:_recentQuery]) {
@@ -380,7 +405,11 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
 }
 - (void)layoutResults {
     BOOL expanded = _field.stringValue.length > 0;
-    BOOL revealResults = _scroll.hidden && _results.count;
+    NSView *appearing = nil;
+    if (_scroll.hidden && _results.count)
+        appearing = _scroll;
+    else if (_answerRow.hidden && _panel.answer)
+        appearing = _answerRow;
     NSInteger n = _results.count;
     CGFloat width = BarWidth(_position), rowHeight = ResultHeight(_position);
     _bar.horizontalInset = HorizontalInset(_position);
@@ -394,14 +423,16 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
     if (!NSEqualRects(frame, _panel.frame))
         [_panel setFrame:frame display:NO];
     _background.frame = NSMakeRect(0, 0, width, h);
-    _field.frame = NSMakeRect(58, 13, n ? width - 122 : width - 80, 34);
+    _field.frame = NSMakeRect(58, 13, (n || _panel.answer) ? width - 122 : width - 80, 34);
     CGFloat listY = _position.above ? 10 : ResultsY;
     _bar.frame = NSMakeRect(0, _position.above ? h - Header : 0, width, Header);
     _divider.frame = NSMakeRect(20, _position.above ? h - Header - 1 : Header, width - 40, 1);
     _message.frame = NSMakeRect(20, listY + (rowHeight - 22) / 2, width - 40, 22);
     _divider.hidden = !expanded;
-    _message.hidden = !expanded || n;
-    _message.stringValue = _waiting ? @"Searching…" : @"No matches found";
+    _answerRow.hidden = !_panel.answer;
+    _answerRow.frame = NSMakeRect(9, listY, width - 18, rowHeight);
+    _message.hidden = !expanded || n || _panel.answer;
+    _message.stringValue = _mathMessage ?: (_waiting ? @"Searching…" : @"No matches found");
     _scroll.hidden = !n;
     _scroll.frame = NSMakeRect(9, listY, width - 18, listHeight);
     _list.frame = NSMakeRect(0, 0, _scroll.contentSize.width, n * rowHeight);
@@ -428,7 +459,7 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
     [self showSelection];
     [CATransaction commit];
     [_panel invalidateShadow];
-    if (revealResults && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
+    if (appearing && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
         CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
         fade.fromValue = @.25;
         fade.toValue = @1;
@@ -439,17 +470,25 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
         appear.animations = @[ fade, lift ];
         appear.duration = .105;
         appear.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
-        [_scroll.layer addAnimation:appear forKey:@"results"];
+        [appearing.layer addAnimation:appear forKey:@"results"];
     }
 }
 - (void)showSelection {
     for (Row *row in _rows)
         row.chosen = row.tag == _selected;
-    _preview.hidden = !_results.count;
-    if (_results.count) {
+    _preview.hidden = !_results.count && !_panel.answer;
+    if (_panel.answer) {
+        _preview.image = IconFor([Match at:@"/System/Applications/Calculator.app" kind:Apps]);
+    } else if (_results.count) {
         [_list scrollRectToVisible:_rows[_selected].frame];
         _preview.image = IconFor(_results[_selected]);
     }
+}
+- (void)copyResult:(id)sender {
+    if (!_panel.answer || _closing)
+        return;
+    [_panel copyAnswer];
+    [self dismiss];
 }
 - (void)clickRow:(Row *)sender {
     _selected = sender.tag;
@@ -458,6 +497,10 @@ static NSImageView *ImageBox(NSRect frame, NSView *container) {
 - (void)openSelected:(BOOL)reveal {
     if (_closing)
         return;
+    if (_panel.answer) {
+        [self copyResult:nil];
+        return;
+    }
     if (!_results.count || (NSUInteger)_selected >= _results.count) {
         _pendingOpen = _waiting && !reveal;
         if (!_waiting)
